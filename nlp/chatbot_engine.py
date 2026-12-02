@@ -55,15 +55,7 @@ class ChatbotEngine:
         """Answer a user question and optionally log the interaction to SQLite."""
         cleaned_input = (user_question or "").strip()
         if not cleaned_input:
-            return {
-                "matched": False,
-                "answer": "Please enter a question before sending.",
-                "matched_faq_id": None,
-                "matched_question": None,
-                "matched_category": None,
-                "similarity_score": 0.0,
-                "processed_query": "",
-            }
+            return self._model.query("", threshold=threshold)
 
         with self._lock:
             if not self._loaded:

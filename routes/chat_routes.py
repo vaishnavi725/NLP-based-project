@@ -131,5 +131,6 @@ def chat():
             "matched_faq_id": result["matched_faq_id"],
             "matched_category": result["matched_category"],
             "similarity_score": result["similarity_score"],
+            "nlp_analysis": result["nlp_analysis"],
         }
     )

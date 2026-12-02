@@ -55,7 +55,29 @@ Processes a natural-language question using the NLTK + TF-IDF + Cosine Similarit
   "matched": true,
   "matched_faq_id": 11,
   "matched_category": "Courses",
-  "similarity_score": 1.0
+  "similarity_score": 1.0,
+  "nlp_analysis": {
+    "original_question": "What courses are available?",
+    "preprocessed_question": "course available",
+    "tokenized_words": ["what", "courses", "are", "available"],
+    "stopwords_removed": ["what", "are"],
+    "lemmatized_words": ["course", "available"],
+    "matched_faq_question": "What courses are available?",
+    "tfidf_status": "Vectorized (3 active TF-IDF feature(s) out of ...)",
+    "similarity_score": 1.0,
+    "similarity_threshold": 0.3,
+    "matching_decision": "Matched",
+    "fallback_reason": null,
+    "top_matches": [
+      {
+        "rank": 1,
+        "question": "What courses are available?",
+        "category": "Courses",
+        "similarity_score": 1.0,
+        "meets_threshold": true
+      }
+    ]
+  }
 }
 ```
 - **Error Responses:**

@@ -101,3 +101,36 @@ def test_labeled_dataset_evaluation(fitted_model: FAQTFIDFModel):
 
     accuracy = correct / len(labeled_cases)
     assert accuracy >= 0.85, f"Expected >= 85% accuracy, got {accuracy:.2%}"
+
+
+def test_nlp_analysis_contains_real_pipeline_details_and_top3(fitted_model: FAQTFIDFModel):
+    result = fitted_model.query("What are the library timings?")
+    analysis = result["nlp_analysis"]
+
+    assert analysis["original_question"] == "What are the library timings?"
+    assert analysis["tokenized_words"] == ["what", "are", "the", "library", "timings"]
+    assert analysis["stopwords_removed"] == ["what", "are", "the"]
+    assert analysis["lemmatized_words"] == ["library", "time"]
+    assert analysis["preprocessed_question"] == "library time"
+    assert analysis["matched_faq_question"] == "What are the library timings?"
+    assert "Vectorized" in analysis["tfidf_status"]
+    assert analysis["similarity_score"] == result["similarity_score"]
+    assert analysis["similarity_threshold"] == Config.SIMILARITY_THRESHOLD
+    assert analysis["matching_decision"] == "Matched"
+    assert analysis["fallback_reason"] is None
+
+    top3 = analysis["top_matches"]
+    assert len(top3) == 3
+    assert [m["rank"] for m in top3] == [1, 2, 3]
+    assert top3[0]["similarity_score"] >= top3[1]["similarity_score"] >= top3[2]["similarity_score"]
+
+
+def test_nlp_analysis_includes_fallback_reason_when_unmatched(fitted_model: FAQTFIDFModel):
+    result = fitted_model.query("Who won the FIFA World Cup in 2022?")
+    analysis = result["nlp_analysis"]
+
+    assert analysis["matching_decision"] == "Fallback"
+    assert analysis["matched_faq_question"] is None
+    assert analysis["fallback_reason"] is not None
+    assert "threshold" in analysis["fallback_reason"].lower()
+    assert len(analysis["top_matches"]) == 3

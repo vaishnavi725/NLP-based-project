@@ -217,6 +217,85 @@ body {
     background-color: #ffffff;
 }
 
+.nlp-analysis-details {
+    border-top: 1px dashed var(--college-border);
+    padding-top: 0.55rem;
+}
+
+.nlp-analysis-summary {
+    cursor: pointer;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--college-blue);
+    user-select: none;
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.nlp-analysis-summary::-webkit-details-marker {
+    display: none;
+}
+
+.nlp-analysis-summary::before {
+    content: "▸";
+    display: inline-block;
+    transition: transform 0.15s ease;
+}
+
+.nlp-analysis-details[open] .nlp-analysis-summary::before {
+    transform: rotate(90deg);
+}
+
+.nlp-analysis-body {
+    margin-top: 0.6rem;
+    padding: 0.75rem;
+    background-color: #f8fbff;
+    border: 1px solid var(--college-border);
+    border-radius: 10px;
+    font-size: 0.8rem;
+}
+
+.nlp-analysis-grid {
+    display: grid;
+    grid-template-columns: 165px 1fr;
+    gap: 0.35rem 0.6rem;
+    align-items: start;
+}
+
+.nlp-analysis-label {
+    font-weight: 600;
+    color: var(--college-navy);
+}
+
+.nlp-analysis-value {
+    color: var(--text-dark);
+    word-break: break-word;
+}
+
+.nlp-token-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.nlp-token-chip {
+    background-color: #e0ecff;
+    color: #1e3a8a;
+    border: 1px solid #bfdbfe;
+    border-radius: 6px;
+    padding: 0.08rem 0.4rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.74rem;
+}
+
+.nlp-token-chip.stopword {
+    background-color: #f1f5f9;
+    color: #475569;
+    border-color: #cbd5e1;
+}
+
 @media (max-width: 768px) {
     .chat-panel {
         height: 68vh;
@@ -224,5 +303,9 @@ body {
     }
     .chat-bubble {
         max-width: 90%;
+    }
+    .nlp-analysis-grid {
+        grid-template-columns: 1fr;
+        gap: 0.2rem;
     }
 }

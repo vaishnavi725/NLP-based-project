@@ -60,6 +60,17 @@ def test_chat_api_correct_question_and_history_logging(client):
     assert data["matched_category"] == "Courses"
     assert "B.Tech" in data["answer"]
 
+    analysis = data["nlp_analysis"]
+    assert analysis["original_question"] == "What courses are available?"
+    assert analysis["matching_decision"] == "Matched"
+    assert analysis["matched_faq_question"] == "What courses are available?"
+    assert len(analysis["top_matches"]) == 3
+    # Ensure no sensitive DB or admin fields are leaked in nlp_analysis
+    serialized = str(analysis).lower()
+    assert "password" not in serialized
+    assert ".db" not in serialized
+    assert "admin" not in serialized
+
     chats = fetch_recent_chats(limit=5)
     assert len(chats) == 1
     assert chats[0]["user_question"] == "What courses are available?"
@@ -79,6 +90,9 @@ def test_chat_api_unknown_question_logs_unanswered(client):
     data = res.get_json()
     assert data["matched"] is False
     assert data["answer"] == Config.FALLBACK_RESPONSE
+    assert data["nlp_analysis"]["matching_decision"] == "Fallback"
+    assert data["nlp_analysis"]["fallback_reason"] is not None
+    assert len(data["nlp_analysis"]["top_matches"]) == 3
 
     chats = fetch_recent_chats(limit=5)
     assert len(chats) == 1
