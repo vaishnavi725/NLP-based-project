@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage FAQs - Smart College FAQ Chatbot</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark navbar-college">
+        <div class="container">
+            <a class="navbar-brand d-flex align-items-center gap-2 fw-semibold" href="{{ url_for('admin.dashboard') }}">
+                <img src="{{ url_for('static', filename='images/college-logo.svg') }}" alt="College Logo" class="brand-logo">
+                <span class="fs-6">Manage College FAQs</span>
+            </a>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <a href="{{ url_for('admin.dashboard') }}" class="btn btn-outline-light btn-sm">Dashboard</a>
+                <a href="{{ url_for('admin.manage_faqs') }}" class="btn btn-light btn-sm fw-semibold text-primary">Manage FAQs</a>
+                <a href="{{ url_for('chat.index') }}" class="btn btn-outline-light btn-sm">Student Chatbot</a>
+                <span class="text-white-50 small ms-2">Signed in as <strong class="text-white">{{ admin_username }}</strong></span>
+                <a href="{{ url_for('auth.logout') }}" class="btn btn-danger btn-sm">Logout</a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container py-4 flex-grow-1">
+        {% if db_error %}
+        <div class="alert alert-danger small" role="alert">
+            Database Error: {{ db_error }}
+        </div>
+        {% endif %}
+
+        <div id="manageFaqAlert" class="d-none" role="alert"></div>
+
+        <div class="card border-primary-subtle rounded-4 shadow-sm mb-4">
+            <div class="card-body">
+                <div class="row g-2 align-items-end">
+                    <div class="col-lg-8">
+                        <form method="GET" action="{{ url_for('admin.manage_faqs') }}" class="row g-2">
+                            <div class="col-md-5">
+                                <label for="search" class="form-label small fw-semibold">Search FAQs</label>
+                                <input type="text" id="search" name="search" class="form-control" value="{{ search_query }}" placeholder="Search question or answer...">
+                            </div>
+                            <div class="col-md-4">
+                                <label for="category" class="form-label small fw-semibold">Category</label>
+                                <select id="category" name="category" class="form-select">
+                                    <option value="all" {% if selected_category == 'all' %}selected{% endif %}>All Categories</option>
+                                    {% for cat in categories %}
+                                    <option value="{{ cat }}" {% if selected_category == cat %}selected{% endif %}>{{ cat }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-3 d-flex align-items-end gap-2">
+                                <button type="submit" class="btn btn-primary w-100">Filter</button>
+                                <a href="{{ url_for('admin.manage_faqs') }}" class="btn btn-outline-secondary">Reset</a>
+                            </div>
+                        </form>
+                    </div>
+                    <div class="col-lg-4 text-lg-end">
+                        <button type="button" class="btn btn-success fw-semibold" data-bs-toggle="modal" data-bs-target="#addFaqModal">
+                            + Add New FAQ
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card border-primary-subtle rounded-4 shadow-sm">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                <h1 class="h6 fw-bold text-primary mb-0">FAQ Knowledge Base ({{ faqs|length }} items)</h1>
+                <small class="text-muted">Adding, editing, or deleting an FAQ automatically refreshes the NLP model</small>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 60px;">ID</th>
+                                <th style="width: 150px;">Category</th>
+                                <th style="width: 28%;">Question</th>
+                                <th>Answer</th>
+                                <th style="width: 150px;" class="text-end">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for faq in faqs %}
+                            <tr>
+                                <td>{{ faq.faq_id }}</td>
+                                <td><span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">{{ faq.category }}</span></td>
+                                <td class="fw-semibold">{{ faq.question }}</td>
+                                <td>{{ faq.answer }}</td>
+                                <td class="text-end">
+                                    <button
+                                        type="button"
+                                        class="btn btn-outline-primary btn-sm edit-faq-btn"
+                                        data-id="{{ faq.faq_id }}"
+                                        data-question="{{ faq.question }}"
+                                        data-category="{{ faq.category }}"
+                                        data-answer="{{ faq.answer }}"
+                                    >Edit</button>
+                                    <button
+                                        type="button"
+                                        class="btn btn-outline-danger btn-sm delete-faq-btn"
+                                        data-id="{{ faq.faq_id }}"
+                                        data-question="{{ faq.question }}"
+                                    >Delete</button>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="5" class="text-center text-muted py-4">No FAQs found matching your filter.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <datalist id="categorySuggestions">
+        {% for cat in categories %}
+        <option value="{{ cat }}"></option>
+        {% endfor %}
+    </datalist>
+
+    <!-- Add FAQ Modal -->
+    <div class="modal fade" id="addFaqModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <form id="addFaqForm">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Add New FAQ</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="addFaqError" class="d-none"></div>
+                        <div class="mb-3">
+                            <label for="addQuestion" class="form-label small fw-semibold">Question</label>
+                            <input type="text" id="addQuestion" class="form-control" maxlength="500" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="addCategory" class="form-label small fw-semibold">Category</label>
+                            <input type="text" id="addCategory" class="form-control" list="categorySuggestions" maxlength="100" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="addAnswer" class="form-label small fw-semibold">Answer</label>
+                            <textarea id="addAnswer" class="form-control" rows="4" required></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm">Add FAQ</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit FAQ Modal -->
+    <div class="modal fade" id="editFaqModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <form id="editFaqForm">
+                    <input type="hidden" id="editFaqId">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Edit FAQ</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="editFaqError" class="d-none"></div>
+                        <div class="mb-3">
+                            <label for="editQuestion" class="form-label small fw-semibold">Question</label>
+                            <input type="text" id="editQuestion" class="form-control" maxlength="500" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="editCategory" class="form-label small fw-semibold">Category</label>
+                            <input type="text" id="editCategory" class="form-control" list="categorySuggestions" maxlength="100" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="editAnswer" class="form-label small fw-semibold">Answer</label>
+                            <textarea id="editAnswer" class="form-control" rows="4" required></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm">Save Changes</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div class="modal fade" id="deleteFaqModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title text-danger">Delete FAQ</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small mb-2">Are you sure you want to delete this FAQ?</p>
+                    <p id="deleteFaqQuestionPreview" class="fw-semibold small text-dark mb-0"></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" id="confirmDeleteBtn" class="btn btn-danger btn-sm">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+</body>
+</html>
