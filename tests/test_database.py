@@ -1,13 +1,10 @@
-"""Database schema, dataset validation, and MySQL connectivity tests."""
+"""SQLite database schema, seeding idempotency, and connectivity tests."""
 
 from pathlib import Path
 
-import pytest
-from mysql.connector import Error as MySQLError
-
-from config import Config
 import database.db_connection as db_conn
-from database.seed_data import SAMPLE_FAQS
+from config import Config
+from database.seed_data import SAMPLE_FAQS, init_database
 
 
 def test_sample_dataset_exceeds_100_records_and_covers_categories():
@@ -30,21 +27,32 @@ def test_sample_dataset_exceeds_100_records_and_covers_categories():
     assert expected_categories.issubset(categories)
 
 
-def test_schema_sql_contains_required_tables():
+def test_schema_sql_contains_required_sqlite_tables():
     schema_path = Path(__file__).resolve().parent.parent / "database" / "schema.sql"
     sql = schema_path.read_text(encoding="utf-8")
-    assert "CREATE TABLE IF NOT EXISTS faqs" in sql
-    assert "CREATE TABLE IF NOT EXISTS admins" in sql
-    assert "CREATE TABLE IF NOT EXISTS chat_history" in sql
-    assert "FOREIGN KEY (matched_faq_id) REFERENCES faqs(faq_id)" in sql
+    assert "CREATE TABLE IF NOT EXISTS FAQ" in sql
+    assert "CREATE TABLE IF NOT EXISTS Admin" in sql
+    assert "CREATE TABLE IF NOT EXISTS Chat_History" in sql
+    assert "FOREIGN KEY (matched_faq_id) REFERENCES FAQ(faq_id)" in sql
 
 
-def test_mysql_live_connectivity():
-    """Verify live MySQL connection when .env credentials are configured."""
-    if not Config.DB_PASSWORD or Config.DB_PASSWORD == "your_mysql_password":
-        pytest.skip(
-            "MySQL credentials not configured in .env yet (DB_PASSWORD missing)."
-        )
+def test_sqlite_auto_init_and_idempotent_seeding(tmp_path, monkeypatch):
+    test_db = tmp_path / "test_college_faq.db"
+    monkeypatch.setattr(Config, "DATABASE_PATH", str(test_db))
+
+    first = init_database(interactive=False)
+    assert test_db.exists()
+    assert first["total_faqs"] == len(SAMPLE_FAQS)
 
     ok, msg = db_conn.test_connection()
-    assert ok, msg
+    assert ok is True
+    assert "SQLite" in msg
+
+    # Second startup must not insert duplicate FAQs
+    second = init_database(interactive=False)
+    assert second["inserted_faqs"] == 0
+    assert second["total_faqs"] == len(SAMPLE_FAQS)
+
+    faqs = db_conn.fetch_all_faqs()
+    assert len(faqs) == len(SAMPLE_FAQS)
+    assert len(db_conn.fetch_categories()) == 12

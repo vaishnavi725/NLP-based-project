@@ -1,4 +1,4 @@
-"""Thread-safe chatbot engine coordinating database FAQs, NLP model, and logging."""
+"""Thread-safe chatbot engine coordinating SQLite FAQs, NLP model, and logging."""
 
 import threading
 from typing import Any
@@ -36,12 +36,12 @@ class ChatbotEngine:
             return count
 
     def refresh_model(self) -> int:
-        """Reload FAQs from MySQL and refit the TF-IDF model."""
+        """Reload FAQs from SQLite and refit the TF-IDF model."""
         faqs = fetch_all_faqs()
         return self.load_faqs(faqs)
 
     def ensure_loaded(self) -> None:
-        """Lazily load FAQs from MySQL if the model has not yet been fitted."""
+        """Lazily load FAQs from SQLite if the model has not yet been fitted."""
         with self._lock:
             if not self._loaded:
                 self.refresh_model()
@@ -52,7 +52,7 @@ class ChatbotEngine:
         log_to_db: bool = True,
         threshold: float | None = None,
     ) -> dict[str, Any]:
-        """Answer a user question and optionally log the interaction to MySQL."""
+        """Answer a user question and optionally log the interaction to SQLite."""
         cleaned_input = (user_question or "").strip()
         if not cleaned_input:
             return {

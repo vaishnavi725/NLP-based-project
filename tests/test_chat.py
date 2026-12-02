@@ -1,158 +1,38 @@
-"""Flask routes, authentication, authorization, and FAQ CRUD API tests."""
+"""End-to-end Flask routes, SQLite persistence, auth, and FAQ CRUD tests."""
 
-from copy import deepcopy
+import sqlite3
 
 import pytest
 from flask_bcrypt import Bcrypt
 
-import routes.admin_routes as admin_routes
-import routes.auth_routes as auth_routes
-import routes.chat_routes as chat_routes
 from app import create_app
 from config import Config
-from database.seed_data import SAMPLE_FAQS
+from database.db_connection import create_admin, fetch_recent_chats
+from database.seed_data import SAMPLE_FAQS, init_database
 from nlp.chatbot_engine import chatbot_engine
 
 
 @pytest.fixture()
-def client(monkeypatch):
-    """Configure Flask test client with an in-memory FAQ store and test admin."""
+def client(tmp_path, monkeypatch):
+    """Configure Flask test client backed by a fresh temporary SQLite database."""
+    test_db = tmp_path / "college_faq_test.db"
+    monkeypatch.setattr(Config, "DATABASE_PATH", str(test_db))
+
+    init_database(interactive=False)
+
     bcrypt = Bcrypt()
-    test_password_hash = bcrypt.generate_password_hash("StrongPass!23").decode("utf-8")
-
-    faq_store = [
-        {"faq_id": idx + 1, **deepcopy(item)} for idx, item in enumerate(SAMPLE_FAQS)
-    ]
-    next_id = {"value": len(faq_store) + 1}
-    chat_logs = []
-
-    def fake_fetch_all_faqs(category=None, search=None):
-        results = list(faq_store)
-        if category and category.lower() != "all":
-            results = [f for f in results if f["category"] == category]
-        if search:
-            term = search.lower()
-            results = [
-                f
-                for f in results
-                if term in f["question"].lower()
-                or term in f["answer"].lower()
-                or term in f["category"].lower()
-            ]
-        return results
-
-    def fake_fetch_faq_by_id(faq_id):
-        return next((f for f in faq_store if f["faq_id"] == faq_id), None)
-
-    def fake_fetch_categories():
-        return sorted({f["category"] for f in faq_store})
-
-    def fake_create_faq(question, answer, category):
-        fid = next_id["value"]
-        next_id["value"] += 1
-        faq_store.append(
-            {
-                "faq_id": fid,
-                "question": question,
-                "answer": answer,
-                "category": category,
-            }
-        )
-        return fid
-
-    def fake_update_faq(faq_id, question, answer, category):
-        for f in faq_store:
-            if f["faq_id"] == faq_id:
-                f["question"] = question
-                f["answer"] = answer
-                f["category"] = category
-                return True
-        return False
-
-    def fake_delete_faq(faq_id):
-        for idx, f in enumerate(faq_store):
-            if f["faq_id"] == faq_id:
-                faq_store.pop(idx)
-                return True
-        return False
-
-    def fake_log_chat(
-        user_question,
-        bot_response,
-        matched_faq_id,
-        matched_category,
-        similarity_score,
-        is_answered,
-    ):
-        chat_logs.append(
-            {
-                "chat_id": len(chat_logs) + 1,
-                "user_question": user_question,
-                "bot_response": bot_response,
-                "matched_faq_id": matched_faq_id,
-                "matched_category": matched_category,
-                "similarity_score": similarity_score,
-                "is_answered": 1 if is_answered else 0,
-            }
-        )
-        return len(chat_logs)
-
-    def fake_fetch_admin_by_username(username):
-        if username == "testadmin":
-            return {
-                "admin_id": 1,
-                "username": "testadmin",
-                "password_hash": test_password_hash,
-            }
-        return None
-
-    def fake_fetch_admin_by_id(admin_id):
-        if admin_id == 1:
-            return {
-                "admin_id": 1,
-                "username": "testadmin",
-                "password_hash": test_password_hash,
-            }
-        return None
-
-    # Patch database helpers across routes and engine
-    import nlp.chatbot_engine as engine_module
-
-    monkeypatch.setattr(engine_module, "fetch_all_faqs", fake_fetch_all_faqs)
-    monkeypatch.setattr(engine_module, "log_chat_interaction", fake_log_chat)
-    monkeypatch.setattr(chat_routes, "fetch_categories", fake_fetch_categories)
-    monkeypatch.setattr(chat_routes, "test_connection", lambda: (True, "Mock DB OK"))
-
-    monkeypatch.setattr(auth_routes, "fetch_admin_by_username", fake_fetch_admin_by_username)
-    monkeypatch.setattr(auth_routes, "fetch_admin_by_id", fake_fetch_admin_by_id)
-    monkeypatch.setattr(auth_routes, "count_admins", lambda: 1)
-
-    monkeypatch.setattr(admin_routes, "fetch_all_faqs", fake_fetch_all_faqs)
-    monkeypatch.setattr(admin_routes, "fetch_faq_by_id", fake_fetch_faq_by_id)
-    monkeypatch.setattr(admin_routes, "fetch_categories", fake_fetch_categories)
-    monkeypatch.setattr(admin_routes, "create_faq", fake_create_faq)
-    monkeypatch.setattr(admin_routes, "update_faq", fake_update_faq)
-    monkeypatch.setattr(admin_routes, "delete_faq", fake_delete_faq)
-    monkeypatch.setattr(admin_routes, "fetch_recent_chats", lambda limit=25: list(reversed(chat_logs))[:limit])
-    monkeypatch.setattr(
-        admin_routes,
-        "fetch_unanswered_queries",
-        lambda limit=25: [c for c in reversed(chat_logs) if c["is_answered"] == 0][:limit],
-    )
-    monkeypatch.setattr(
-        admin_routes,
-        "fetch_dashboard_stats",
-        lambda: {
-            "total_faqs": len(faq_store),
-            "total_categories": len({f["category"] for f in faq_store}),
-            "total_chats": len(chat_logs),
-            "unanswered_count": len([c for c in chat_logs if c["is_answered"] == 0]),
-        },
-    )
+    pw_hash = bcrypt.generate_password_hash("StrongPass!23").decode("utf-8")
+    create_admin(username="testadmin", password_hash=pw_hash)
 
     chatbot_engine.refresh_model()
 
-    app = create_app({"TESTING": True, "SECRET_KEY": "test-secret-key"})
+    app = create_app(
+        {
+            "TESTING": True,
+            "SECRET_KEY": "test-secret-key",
+            "DATABASE_PATH": str(test_db),
+        }
+    )
     with app.test_client() as test_client:
         yield test_client
 
@@ -167,16 +47,23 @@ def test_home_and_health_endpoints(client):
     data = res_health.get_json()
     assert data["flask"] is True
     assert data["nltk_ready"] is True
-    assert data["faq_count"] >= 100
+    assert data["db_connected"] is True
+    assert data["faq_count"] == len(SAMPLE_FAQS)
 
 
-def test_chat_api_correct_question(client):
+def test_chat_api_correct_question_and_history_logging(client):
     res = client.post("/api/chat", json={"question": "What courses are available?"})
     assert res.status_code == 200
     data = res.get_json()
     assert data["success"] is True
     assert data["matched"] is True
     assert data["matched_category"] == "Courses"
+    assert "B.Tech" in data["answer"]
+
+    chats = fetch_recent_chats(limit=5)
+    assert len(chats) == 1
+    assert chats[0]["user_question"] == "What courses are available?"
+    assert chats[0]["matched_category"] == "Courses"
 
 
 def test_chat_api_empty_input(client):
@@ -186,12 +73,28 @@ def test_chat_api_empty_input(client):
     assert data["success"] is False
 
 
-def test_chat_api_unknown_question(client):
+def test_chat_api_unknown_question_logs_unanswered(client):
     res = client.post("/api/chat", json={"question": "Who won the chess olympiad in 1972?"})
     assert res.status_code == 200
     data = res.get_json()
     assert data["matched"] is False
     assert data["answer"] == Config.FALLBACK_RESPONSE
+
+    chats = fetch_recent_chats(limit=5)
+    assert len(chats) == 1
+    assert chats[0]["is_answered"] == 0
+
+
+def test_chat_api_hides_internal_db_details_on_error(client, monkeypatch):
+    def broken_get_response(*_args, **_kwargs):
+        raise sqlite3.OperationalError("secret internal path C:/private/test.db")
+
+    monkeypatch.setattr(chatbot_engine, "get_response", broken_get_response)
+    res = client.post("/api/chat", json={"question": "What courses are available?"})
+    assert res.status_code == 503
+    err = res.get_json()["error"]
+    assert "C:/private" not in err
+    assert "OperationalError" not in err
 
 
 def test_unauthorized_dashboard_access_blocked(client):
@@ -212,7 +115,7 @@ def test_invalid_admin_login(client):
     assert res.get_json()["success"] is False
 
 
-def test_valid_admin_login_and_faq_crud_lifecycle(client):
+def test_valid_admin_login_faq_crud_and_chat_history(client):
     login_res = client.post(
         "/login",
         json={"username": "testadmin", "password": "StrongPass!23"},
@@ -220,7 +123,6 @@ def test_valid_admin_login_and_faq_crud_lifecycle(client):
     assert login_res.status_code == 200
     assert login_res.get_json()["success"] is True
 
-    # Dashboard accessible after login
     dash_res = client.get("/admin/dashboard")
     assert dash_res.status_code == 200
 
@@ -234,8 +136,7 @@ def test_valid_admin_login_and_faq_crud_lifecycle(client):
         },
     )
     assert create_res.status_code == 201
-    created_faq = create_res.get_json()["faq"]
-    faq_id = created_faq["faq_id"]
+    faq_id = create_res.get_json()["faq"]["faq_id"]
 
     # Immediately answerable via chatbot after auto-refresh
     chat_res = client.post("/api/chat", json={"question": "Is there an astronomy club?"})
@@ -254,10 +155,22 @@ def test_valid_admin_login_and_faq_crud_lifecycle(client):
     assert update_res.status_code == 200
     assert "Friday evening" in update_res.get_json()["faq"]["answer"]
 
+    # Verify updated answer via chatbot
+    chat_res_updated = client.post("/api/chat", json={"question": "Is there an astronomy club?"})
+    assert chat_res_updated.status_code == 200
+    assert "Friday evening" in chat_res_updated.get_json()["answer"]
+
     # Delete FAQ
     delete_res = client.delete(f"/api/admin/faqs/{faq_id}")
     assert delete_res.status_code == 200
     assert delete_res.get_json()["success"] is True
+
+    # Chat history endpoint reflects persisted conversations
+    history_res = client.get("/api/admin/chats")
+    assert history_res.status_code == 200
+    history_data = history_res.get_json()
+    assert history_data["stats"]["total_chats"] >= 2
+    assert len(history_data["recent_chats"]) >= 2
 
     # Admin test-chat endpoint returns similarity score and category
     diag_res = client.post(

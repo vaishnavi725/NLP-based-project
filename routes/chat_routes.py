@@ -1,7 +1,8 @@
 """Public chatbot UI and REST API routes."""
 
-from flask import Blueprint, jsonify, render_template, request
-from mysql.connector import Error as MySQLError
+import sqlite3
+
+from flask import Blueprint, current_app, jsonify, render_template, request
 
 from config import Config
 from database.db_connection import fetch_categories, test_connection
@@ -17,7 +18,7 @@ def index():
     categories: list[str] = []
     try:
         categories = fetch_categories()
-    except MySQLError:
+    except sqlite3.Error:
         categories = []
 
     return render_template(
@@ -29,7 +30,7 @@ def index():
 
 @chat_bp.route("/api/health", methods=["GET"])
 def health():
-    """Report service, NLTK, NLP model, and MySQL connectivity health."""
+    """Report service, NLTK, NLP model, and SQLite connectivity health."""
     db_ok, db_msg = test_connection()
     nltk_ok = True
     nltk_msg = "All required NLTK resources are available."
@@ -63,7 +64,7 @@ def suggested_questions():
     categories: list[str] = []
     try:
         categories = fetch_categories()
-    except MySQLError:
+    except sqlite3.Error:
         categories = []
 
     return jsonify(
@@ -107,12 +108,13 @@ def chat():
 
     try:
         result = chatbot_engine.get_response(cleaned_question, log_to_db=True)
-    except MySQLError as exc:
+    except sqlite3.Error:
+        current_app.logger.exception("Database error while answering chat request.")
         return (
             jsonify(
                 {
                     "success": False,
-                    "error": f"Database unavailable: {exc}",
+                    "error": "Chatbot service is temporarily unable to access the database. Please try again later.",
                 }
             ),
             503,

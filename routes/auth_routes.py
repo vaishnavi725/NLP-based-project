@@ -1,7 +1,10 @@
 """Authentication routes and Flask-Login user loader."""
 
+import sqlite3
+
 from flask import (
     Blueprint,
+    current_app,
     flash,
     jsonify,
     redirect,
@@ -11,7 +14,6 @@ from flask import (
 )
 from flask_bcrypt import Bcrypt
 from flask_login import UserMixin, current_user, login_required, login_user, logout_user
-from mysql.connector import Error as MySQLError
 
 from database.db_connection import count_admins, fetch_admin_by_id, fetch_admin_by_username
 
@@ -20,7 +22,7 @@ bcrypt = Bcrypt()
 
 
 class AdminUser(UserMixin):
-    """Flask-Login user model backed by the MySQL admins table."""
+    """Flask-Login user model backed by the SQLite Admin table."""
 
     def __init__(self, admin_id: int, username: str) -> None:
         self.id = str(admin_id)
@@ -29,7 +31,7 @@ class AdminUser(UserMixin):
 
 
 def load_admin_user(user_id: str) -> AdminUser | None:
-    """Reload an AdminUser from the database by session user_id."""
+    """Reload an AdminUser from SQLite by session user_id."""
     try:
         numeric_id = int(user_id)
     except (TypeError, ValueError):
@@ -37,7 +39,7 @@ def load_admin_user(user_id: str) -> AdminUser | None:
 
     try:
         record = fetch_admin_by_id(numeric_id)
-    except MySQLError:
+    except sqlite3.Error:
         return None
 
     if not record:
@@ -54,7 +56,7 @@ def login():
         has_admin = True
         try:
             has_admin = count_admins() > 0
-        except MySQLError:
+        except sqlite3.Error:
             has_admin = True
         return render_template("login.html", has_admin=has_admin)
 
@@ -72,8 +74,9 @@ def login():
 
     try:
         admin_record = fetch_admin_by_username(username)
-    except MySQLError:
-        msg = "Database connection unavailable. Please check MySQL configuration."
+    except sqlite3.Error:
+        current_app.logger.exception("Database error during admin login.")
+        msg = "Database connection unavailable. Please try again later."
         if is_json:
             return jsonify({"success": False, "error": msg}), 503
         flash(msg, "danger")

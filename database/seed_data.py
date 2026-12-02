@@ -7,18 +7,18 @@ before production deployment.
 
 import getpass
 import os
+import sqlite3
 import sys
 from pathlib import Path
 
 from flask_bcrypt import Bcrypt
-from mysql.connector import Error as MySQLError
 
-from config import Config
 from database.db_connection import (
     count_admins,
     count_faqs,
     create_admin,
     get_connection,
+    get_db_path,
 )
 
 # Clearly marked sample dataset (108 FAQs across 12 categories)
@@ -619,47 +619,32 @@ SAMPLE_FAQS: list[dict[str, str]] = [
 ]
 
 
-def ensure_database_exists() -> None:
-    """Create the configured MySQL database if it does not already exist."""
-    conn = get_connection(include_database=False)
-    cursor = conn.cursor()
-    try:
-        cursor.execute(
-            f"CREATE DATABASE IF NOT EXISTS `{Config.DB_NAME}` "
-            "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-        )
-        conn.commit()
-    finally:
-        cursor.close()
-        conn.close()
-
-
 def apply_schema() -> None:
-    """Execute SQL statements from database/schema.sql."""
+    """Execute SQL statements from database/schema.sql on SQLite."""
     schema_path = Path(__file__).resolve().parent / "schema.sql"
     sql_text = schema_path.read_text(encoding="utf-8")
-    statements = [stmt.strip() for stmt in sql_text.split(";") if stmt.strip()]
 
-    conn = get_connection(include_database=True)
-    cursor = conn.cursor()
+    conn = get_connection()
     try:
-        for statement in statements:
-            cursor.execute(statement)
+        conn.executescript(sql_text)
         conn.commit()
     finally:
-        cursor.close()
         conn.close()
 
 
-def seed_faqs() -> tuple[int, int]:
-    """Insert sample FAQs idempotently and return (inserted_count, total_count)."""
-    conn = get_connection(include_database=True)
+def seed_faqs(only_if_empty: bool = False) -> tuple[int, int]:
+    """Insert sample FAQs without duplicating rows and return (inserted_count, total_count)."""
+    existing_total = count_faqs()
+    if only_if_empty and existing_total > 0:
+        return 0, existing_total
+
+    conn = get_connection()
     cursor = conn.cursor()
     inserted = 0
     try:
         for faq in SAMPLE_FAQS:
             cursor.execute(
-                "INSERT IGNORE INTO faqs (question, answer, category) VALUES (%s, %s, %s)",
+                "INSERT OR IGNORE INTO FAQ (question, answer, category) VALUES (?, ?, ?)",
                 (faq["question"], faq["answer"], faq["category"]),
             )
             inserted += cursor.rowcount
@@ -671,7 +656,7 @@ def seed_faqs() -> tuple[int, int]:
     return inserted, count_faqs()
 
 
-def ensure_initial_admin() -> str:
+def ensure_initial_admin(interactive: bool = True) -> str:
     """Create the initial admin account securely without hardcoded passwords."""
     if count_admins() > 0:
         return "Admin account already exists; skipping admin creation."
@@ -680,7 +665,7 @@ def ensure_initial_admin() -> str:
     password = os.getenv("ADMIN_PASSWORD", "").strip()
 
     if not password:
-        if sys.stdin.isatty():
+        if interactive and sys.stdin.isatty():
             print("\n--- Secure First-Time Admin Account Setup ---")
             while True:
                 password = getpass.getpass(
@@ -697,7 +682,7 @@ def ensure_initial_admin() -> str:
         else:
             return (
                 "No admin account exists and ADMIN_PASSWORD is not set in .env. "
-                "Set ADMIN_PASSWORD in .env or run interactively to create the admin account."
+                "Set ADMIN_PASSWORD in .env or run 'python -m database.seed_data' to create the admin account."
             )
 
     if len(password) < 8:
@@ -709,31 +694,41 @@ def ensure_initial_admin() -> str:
     return f"Created initial admin account '{username}' securely."
 
 
+def init_database(interactive: bool = False) -> dict[str, int | str]:
+    """Automatically initialize SQLite database, tables, sample FAQs, and optional admin."""
+    db_path = get_db_path()
+    apply_schema()
+    inserted, total = seed_faqs(only_if_empty=True)
+    admin_status = ensure_initial_admin(interactive=interactive)
+    return {
+        "database_path": str(db_path),
+        "inserted_faqs": inserted,
+        "total_faqs": total,
+        "admin_status": admin_status,
+    }
+
+
 def initialize_database() -> None:
-    """Run full database initialization and print verification summary."""
-    print(f"Connecting to MySQL at {Config.DB_HOST}:{Config.DB_PORT}...")
-    ensure_database_exists()
-    print(f"Database '{Config.DB_NAME}' is ready.")
+    """Run full CLI database initialization and print verification summary."""
+    print("Initializing SQLite database...")
+    db_path = get_db_path()
+    print(f"SQLite database ready at: {db_path}")
 
     apply_schema()
-    print("Database tables verified/created from database/schema.sql.")
+    print("Database tables (FAQ, Admin, Chat_History) verified/created from database/schema.sql.")
 
-    inserted, total = seed_faqs()
+    inserted, total = seed_faqs(only_if_empty=False)
     print(f"Sample FAQs processed: {inserted} newly inserted, {total} total FAQs in database.")
 
-    admin_status = ensure_initial_admin()
+    admin_status = ensure_initial_admin(interactive=True)
     print(admin_status)
 
 
 if __name__ == "__main__":
     try:
         initialize_database()
-    except MySQLError as exc:
-        print(f"MySQL initialization failed: {exc}")
-        print(
-            "Verify that MySQL Server is running and your .env credentials "
-            "(DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME) are correct."
-        )
+    except sqlite3.Error as exc:
+        print(f"SQLite initialization failed: {exc}")
         raise SystemExit(1) from exc
     except Exception as exc:
         print(f"Initialization error: {exc}")

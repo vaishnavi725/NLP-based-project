@@ -1,8 +1,9 @@
 """Protected admin dashboard, FAQ CRUD, analytics, and NLP test routes."""
 
-from flask import Blueprint, jsonify, render_template, request
+import sqlite3
+
+from flask import Blueprint, current_app, jsonify, render_template, request
 from flask_login import current_user, login_required
-from mysql.connector import Error as MySQLError
 
 from database.db_connection import (
     create_faq,
@@ -20,7 +21,9 @@ from nlp.chatbot_engine import chatbot_engine
 admin_bp = Blueprint("admin", __name__)
 
 
-def _validate_faq_payload(payload: dict | None) -> tuple[str, str, str] | tuple[None, None, None]:
+def _validate_faq_payload(
+    payload: dict | None,
+) -> tuple[str, str, str] | tuple[None, None, None]:
     """Validate FAQ fields from request JSON."""
     if not isinstance(payload, dict):
         return None, None, None
@@ -54,8 +57,9 @@ def dashboard():
         recent_chats = fetch_recent_chats(limit=25)
         unanswered = fetch_unanswered_queries(limit=25)
         categories = fetch_categories()
-    except MySQLError as exc:
-        db_error = str(exc)
+    except sqlite3.Error:
+        current_app.logger.exception("Database error loading admin dashboard.")
+        db_error = "Unable to load dashboard data from the database."
 
     return render_template(
         "dashboard.html",
@@ -82,8 +86,9 @@ def manage_faqs():
     try:
         faqs = fetch_all_faqs(category=category, search=search)
         categories = fetch_categories()
-    except MySQLError as exc:
-        db_error = str(exc)
+    except sqlite3.Error:
+        current_app.logger.exception("Database error loading FAQs.")
+        db_error = "Unable to load FAQs from the database."
 
     return render_template(
         "manage_faqs.html",
@@ -105,14 +110,15 @@ def list_faqs_api():
     try:
         faqs = fetch_all_faqs(category=category, search=search)
         return jsonify({"success": True, "faqs": faqs, "count": len(faqs)})
-    except MySQLError as exc:
-        return jsonify({"success": False, "error": f"Database error: {exc}"}), 503
+    except sqlite3.Error:
+        current_app.logger.exception("Database error listing FAQs.")
+        return jsonify({"success": False, "error": "Database operation failed."}), 503
 
 
 @admin_bp.route("/api/admin/faqs", methods=["POST"])
 @login_required
 def create_faq_api():
-    """Create a new FAQ and refresh the NLP model."""
+    """Create a new FAQ in SQLite and refresh the NLP model."""
     payload = request.get_json(silent=True)
     question, answer, category = _validate_faq_payload(payload)
     if not question:
@@ -141,24 +147,25 @@ def create_faq_api():
             ),
             201,
         )
-    except MySQLError as exc:
-        if getattr(exc, "errno", None) == 1062:
-            return (
-                jsonify(
-                    {
-                        "success": False,
-                        "error": "An FAQ with this exact question already exists.",
-                    }
-                ),
-                409,
-            )
-        return jsonify({"success": False, "error": f"Database error: {exc}"}), 503
+    except sqlite3.IntegrityError:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "An FAQ with this exact question already exists.",
+                }
+            ),
+            409,
+        )
+    except sqlite3.Error:
+        current_app.logger.exception("Database error creating FAQ.")
+        return jsonify({"success": False, "error": "Database operation failed."}), 503
 
 
 @admin_bp.route("/api/admin/faqs/<int:faq_id>", methods=["PUT"])
 @login_required
 def update_faq_api(faq_id: int):
-    """Update an existing FAQ and refresh the NLP model."""
+    """Update an existing FAQ in SQLite and refresh the NLP model."""
     payload = request.get_json(silent=True)
     question, answer, category = _validate_faq_payload(payload)
     if not question:
@@ -188,24 +195,25 @@ def update_faq_api(faq_id: int):
                 "model_faq_count": model_count,
             }
         )
-    except MySQLError as exc:
-        if getattr(exc, "errno", None) == 1062:
-            return (
-                jsonify(
-                    {
-                        "success": False,
-                        "error": "Another FAQ with this question already exists.",
-                    }
-                ),
-                409,
-            )
-        return jsonify({"success": False, "error": f"Database error: {exc}"}), 503
+    except sqlite3.IntegrityError:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Another FAQ with this question already exists.",
+                }
+            ),
+            409,
+        )
+    except sqlite3.Error:
+        current_app.logger.exception("Database error updating FAQ.")
+        return jsonify({"success": False, "error": "Database operation failed."}), 503
 
 
 @admin_bp.route("/api/admin/faqs/<int:faq_id>", methods=["DELETE"])
 @login_required
 def delete_faq_api(faq_id: int):
-    """Delete an FAQ and refresh the NLP model."""
+    """Delete an FAQ from SQLite and refresh the NLP model."""
     try:
         deleted = delete_faq(faq_id)
         if not deleted:
@@ -218,14 +226,15 @@ def delete_faq_api(faq_id: int):
                 "model_faq_count": model_count,
             }
         )
-    except MySQLError as exc:
-        return jsonify({"success": False, "error": f"Database error: {exc}"}), 503
+    except sqlite3.Error:
+        current_app.logger.exception("Database error deleting FAQ.")
+        return jsonify({"success": False, "error": "Database operation failed."}), 503
 
 
 @admin_bp.route("/api/admin/refresh-model", methods=["POST"])
 @login_required
 def refresh_model_api():
-    """Manually trigger an NLP TF-IDF model refresh from MySQL."""
+    """Manually trigger an NLP TF-IDF model refresh from SQLite."""
     try:
         count = chatbot_engine.refresh_model()
         return jsonify(
@@ -235,8 +244,9 @@ def refresh_model_api():
                 "faq_count": count,
             }
         )
-    except MySQLError as exc:
-        return jsonify({"success": False, "error": f"Database error: {exc}"}), 503
+    except sqlite3.Error:
+        current_app.logger.exception("Database error refreshing NLP model.")
+        return jsonify({"success": False, "error": "Database operation failed."}), 503
 
 
 @admin_bp.route("/api/admin/test-chat", methods=["POST"])
@@ -277,8 +287,9 @@ def test_chat_api():
             question, log_to_db=False, threshold=threshold
         )
         return jsonify({"success": True, "question": question, **result})
-    except MySQLError as exc:
-        return jsonify({"success": False, "error": f"Database error: {exc}"}), 503
+    except sqlite3.Error:
+        current_app.logger.exception("Database error in admin test-chat.")
+        return jsonify({"success": False, "error": "Database operation failed."}), 503
 
 
 @admin_bp.route("/api/admin/chats", methods=["GET"])
@@ -294,5 +305,6 @@ def recent_chats_api():
                 "unanswered": fetch_unanswered_queries(limit=25),
             }
         )
-    except MySQLError as exc:
-        return jsonify({"success": False, "error": f"Database error: {exc}"}), 503
+    except sqlite3.Error:
+        current_app.logger.exception("Database error fetching chat logs.")
+        return jsonify({"success": False, "error": "Database operation failed."}), 503

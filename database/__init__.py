@@ -1,1 +1,1 @@
-"""Database package for MySQL schema, connectivity, and seeding."""
+"""Database package for SQLite schema, connectivity, and automatic seeding."""

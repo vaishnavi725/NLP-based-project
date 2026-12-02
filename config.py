@@ -10,6 +10,14 @@ BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
 
+def _resolve_db_path() -> str:
+    raw_path = os.getenv("DATABASE_PATH", "database/college_faq.db").strip()
+    candidate = Path(raw_path) if raw_path else Path("database/college_faq.db")
+    if not candidate.is_absolute():
+        candidate = BASE_DIR / candidate
+    return str(candidate)
+
+
 class Config:
     """Base configuration for the Smart College FAQ Chatbot."""
 
@@ -20,11 +28,7 @@ class Config:
         else secrets.token_hex(32)
     )
 
-    DB_HOST = os.getenv("DB_HOST", "localhost")
-    DB_PORT = int(os.getenv("DB_PORT", "3306"))
-    DB_USER = os.getenv("DB_USER", "root")
-    DB_PASSWORD = os.getenv("DB_PASSWORD", "")
-    DB_NAME = os.getenv("DB_NAME", "college_faq_db")
+    DATABASE_PATH = _resolve_db_path()
 
     SIMILARITY_THRESHOLD = float(os.getenv("SIMILARITY_THRESHOLD", "0.30"))
     FALLBACK_RESPONSE = (

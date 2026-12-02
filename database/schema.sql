@@ -1,40 +1,37 @@
--- Smart College FAQ Chatbot Database Schema
--- Run against target database:
---   mysql -u root -p college_faq_db < database/schema.sql
+-- Smart College FAQ Chatbot SQLite Database Schema
+-- Automatically applied to database/college_faq.db on startup
 
-CREATE TABLE IF NOT EXISTS faqs (
-    faq_id INT AUTO_INCREMENT PRIMARY KEY,
-    question VARCHAR(500) NOT NULL,
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS FAQ (
+    faq_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    question TEXT NOT NULL UNIQUE,
     answer TEXT NOT NULL,
-    category VARCHAR(100) NOT NULL,
+    category TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_faqs_question (question),
-    INDEX idx_faqs_category (category)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 
-CREATE TABLE IF NOT EXISTS admins (
-    admin_id INT AUTO_INCREMENT PRIMARY KEY,
-    username VARCHAR(100) NOT NULL,
-    password_hash VARCHAR(255) NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_admins_username (username)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE INDEX IF NOT EXISTS idx_faq_category ON FAQ(category);
 
-CREATE TABLE IF NOT EXISTS chat_history (
-    chat_id INT AUTO_INCREMENT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS Admin (
+    admin_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS Chat_History (
+    chat_id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_question TEXT NOT NULL,
     bot_response TEXT NOT NULL,
-    matched_faq_id INT NULL,
-    matched_category VARCHAR(100) NULL,
-    similarity_score DECIMAL(5, 4) NOT NULL DEFAULT 0.0000,
-    is_answered TINYINT(1) NOT NULL DEFAULT 1,
+    matched_faq_id INTEGER NULL,
+    matched_category TEXT NULL,
+    similarity_score REAL NOT NULL DEFAULT 0.0 CHECK (similarity_score >= 0.0 AND similarity_score <= 1.0),
+    is_answered INTEGER NOT NULL DEFAULT 1 CHECK (is_answered IN (0, 1)),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_chat_history_faq
-        FOREIGN KEY (matched_faq_id) REFERENCES faqs(faq_id)
-        ON DELETE SET NULL,
-    CONSTRAINT chk_similarity_score
-        CHECK (similarity_score >= 0.0000 AND similarity_score <= 1.0000),
-    INDEX idx_chat_created_at (created_at),
-    INDEX idx_chat_is_answered (is_answered)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    FOREIGN KEY (matched_faq_id) REFERENCES FAQ(faq_id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_created_at ON Chat_History(created_at);
+CREATE INDEX IF NOT EXISTS idx_chat_is_answered ON Chat_History(is_answered);
